@@ -1,0 +1,21 @@
+# Ignorar archivos locales de entorno
+.env
+
+# Ignorar base de datos SQL inicial y dumps
+*.sql
+
+# Ignorar archivos del framework aplicación (si se extraen localmente para el contenedor)
+public_html/*
+!public_html/.gitkeep
+
+# Ignorar directorio de archivos privados (uploads de OJS)
+files/*
+!files/.gitkeep
+
+# Ignorar logs de servidor web
+logs/*
+!logs/.gitkeep
+
+# Ignorar certificados SSL
+nginx/ssl/*
+!nginx/ssl/.gitkeep

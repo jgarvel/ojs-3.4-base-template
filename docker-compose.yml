@@ -1,0 +1,94 @@
+services:
+  # =========================================================
+  # Base de Datos (MariaDB) - Aislada de red pública
+  # =========================================================
+  db:
+    image: mariadb:10.11
+    container_name: ${PROJECT_NAME}_db
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    env_file: .env
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    restart: unless-stopped
+    volumes:
+      # Volumen para persistencia de datos (ver sección volumes abajo)
+      - db_data:/var/lib/mysql
+      # Opcional: Descomenta la siguiente línea para auto-importar un dump la primera vez
+      # - ./mi_backup_ojs_3_4.sql:/docker-entrypoint-initdb.d/import.sql:ro
+    networks:
+      - internal
+
+  # =========================================================
+  # Caché de Objetos (Redis)
+  # =========================================================
+  redis:
+    image: redis:7-alpine
+    container_name: ${PROJECT_NAME}_cache
+    restart: unless-stopped
+    networks:
+      - internal
+
+  # =========================================================
+  # Aplicación OJS 3.4 (Construída con Dockerfile local)
+  # =========================================================
+  ojs:
+    build: . # Construye la imagen basada en php:8.2-apache agregando extensiones necesarias
+    container_name: ${PROJECT_NAME}_app
+    depends_on:
+      - db
+      - redis
+    env_file: .env
+    volumes:
+      # Código fuente público de OJS e imágenes de la interfaz
+      # IMPORTANTE: La 'z' al final es vital para sistemas con SELinux (ej. Fedora, RHEL)
+      - ./public_html:/var/www/html:z
+      # Archivos subidos privados (artículos en PDF, etc)
+      - ${HOST_FILES_DIR}:/var/www/files:z
+    environment:
+      # Credenciales para config.inc.php
+      - DB_HOST=db
+      - DB_NAME=${MYSQL_DATABASE}
+      - DB_USERNAME=${MYSQL_USER}
+      - DB_PASSWORD=${MYSQL_PASSWORD}
+      - PHP_MEMORY_LIMIT=${PHP_MEMORY_LIMIT:-512M}
+    restart: unless-stopped
+    networks:
+      - internal
+      - proxy
+
+  # =========================================================
+  # Proxy Inverso NGINX (Expone Puertos)
+  # =========================================================
+  nginx:
+    image: nginx:alpine
+    container_name: ${PROJECT_NAME}_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf:/etc/nginx/conf.d:ro,z
+      - ./nginx/ssl:/etc/nginx/ssl:ro,z
+      - ./logs:/var/log/nginx:z
+    depends_on:
+      - ojs
+    restart: unless-stopped
+    networks:
+      - proxy
+
+# =========================================================
+# Redes (Networks)
+# =========================================================
+networks:
+  internal:
+    internal: true # Bloquea acceso externo a DB y Redis por seguridad
+  proxy:
+    driver: bridge # Permite comunicación entre Nginx y OJS
+
+# =========================================================
+# Volúmenes
+# =========================================================
+volumes:
+  db_data:
